@@ -35,7 +35,6 @@ function doGet(e){
     const email=getCurrentUserEmail_();
     return jsonOutput({status:"success",authenticated:!!email,isAdmin:!!email&&ADMIN_EMAILS.includes(email),email:email});
   }
-  setupSheet();
   return jsonOutput({status:"success",data:getApps(),categories:getCategories()});
 }
 
@@ -47,7 +46,7 @@ function bridgeApi(action,payload){
     return {status:"success",authenticated:!!email,isAdmin:!!email&&ADMIN_EMAILS.includes(email),email:email};
   }
   if(action==="get"){
-    setupSheet();
+    // Read-only for ordinary users; no spreadsheet writes are performed here.
     return {status:"success",data:getApps(),categories:getCategories()};
   }
   if(action==="post"){
