@@ -7,7 +7,7 @@
   <meta name="description" content="ศูนย์รวมแอปพลิเคชันและระบบงาน หอสงฆ์อาพาธ">
   <title>HosongLink | Digital App Center</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="icon" href="./icon.png" type="image/png">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18,7 +18,7 @@
   <div class="app-shell">
     <header class="topbar">
       <a class="brand" href="./index.html" aria-label="HosongLink หน้าหลัก">
-        <img src="./icon.png" alt="" class="brand-logo">
+        <img src="./icon.svg" alt="" class="brand-logo">
         <span class="brand-copy"><strong>HosongLink</strong><small>Digital App Center · หอสงฆ์อาพาธ</small></span>
       </a>
       <div class="top-actions">
@@ -74,7 +74,7 @@
 
         <div id="loadingIndicator" class="state-panel"><span class="loader"></span><strong>กำลังเตรียมพื้นที่ทำงาน</strong><small>กำลังเชื่อมต่อข้อมูลแอปพลิเคชัน</small></div>
         <div id="errorPanel" class="state-panel error-state" hidden><strong>ไม่สามารถโหลดข้อมูลได้</strong><small id="errorMessage">โปรดลองอีกครั้ง</small><button class="primary-button" id="retryBtn">ลองอีกครั้ง</button></div>
-        <div id="appGrid" class="app-grid" aria-live="polite"></div>
+        <div id="appGrid" class="app-groups" aria-live="polite"></div>
         <div id="emptyState" class="state-panel" hidden><div class="empty-symbol">⌕</div><strong>ไม่พบแอปที่ค้นหา</strong><small>ลองเปลี่ยนคำค้นหาหรือเลือกหมวดหมู่อื่น</small><button class="text-button" id="clearFilters">ล้างตัวกรอง</button></div>
       </section>
 
