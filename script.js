@@ -23,7 +23,7 @@ function getFavorites(){ try { return new Set(JSON.parse(localStorage.getItem(FA
 function saveFavorites(set){ localStorage.setItem(FAVORITES_KEY, JSON.stringify([...set])); }
 function escapeHtml(value){ return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function safeUrl(value){ try { const u = new URL(value); return ["https:","http:"].includes(u.protocol) ? u.href : ""; } catch { return ""; } }
-async function apiGet(){ const r = await fetch(GAS_API_URL,{cache:"no-store"}); if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); }
+async function apiGet(query=""){ const url = query ? GAS_API_URL + (GAS_API_URL.includes("?") ? "&" : "?") + query : GAS_API_URL; const r = await fetch(url,{cache:"no-store"}); if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); }
 async function apiPost(payload){ const r=await fetch(GAS_API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)}); if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); }
 async function fetchApps(){
   show("loadingIndicator",true); show("errorPanel",false); show("appGrid",false);
