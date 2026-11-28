@@ -16,3 +16,12 @@
 .favorite-group{padding:15px 15px 17px;border:1px solid #f3e2dc;border-radius:17px;background:linear-gradient(135deg,#fffaf7 0%,#fff 65%)}
 .favorite-group .group-heading{border-bottom-color:#f2e5df}
 @media(max-width:520px){.app-groups{gap:22px}.group-heading{margin:0 1px 10px}.group-title{font-size:13px}.group-marker{width:25px;height:25px;flex-basis:25px}.group-badge{font-size:8px;padding:5px 7px}.group-count{font-size:9px}.favorite-group{padding:12px 10px 13px}}
+
+/* Keep category sections stacked vertically; app cards flow horizontally within each category. */
+#appGrid.app-groups{display:flex;flex-direction:column;align-items:stretch;gap:30px;width:100%;}
+#appGrid.app-groups>.app-group{display:block;width:100%;min-width:0;}
+#appGrid .app-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;}
+.brand-logo{object-fit:contain;padding:2px;}
+@media(max-width:1100px){#appGrid .app-grid{grid-template-columns:repeat(4,minmax(0,1fr));}}
+@media(max-width:780px){#appGrid .app-grid{grid-template-columns:repeat(3,minmax(0,1fr));}}
+@media(max-width:520px){#appGrid.app-groups{gap:22px;}#appGrid .app-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}}
