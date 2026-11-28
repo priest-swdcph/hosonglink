@@ -1,239 +1,92 @@
-// 🚨 นำ URL ที่ได้จากการ Deploy Web App ใน GAS มาวางที่นี่
 const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz2tchscNXI4YI4KKOH71U9nbmf_GLtonxg7Abk9Z-loxqrmnGKab_SFtFPU-caA3e8/exec";
-
-let allAppsData = [];
-let isAdmin = false;
-
-// ตัวแปรเก็บสถานะการค้นหาและหมวดหมู่
-let currentSearchQuery = "";
-let currentCategory = "ทั้งหมด";
+const FAVORITES_KEY = "hosonglink:favorites:v1";
+const DEFAULT_CATEGORIES = ["ตรวจสอบความพร้อมใช้","งานพยาบาล","ผู้ช่วยเหลือคนไข้","อื่นๆ ทั่วไป"];
+let allAppsData = [], categories = [...DEFAULT_CATEGORIES], isAdmin = false;
+let currentCategory = "ทั้งหมด", currentView = "all", currentSearchQuery = "";
+let toastTimer;
 
 document.addEventListener("DOMContentLoaded", () => {
-  registerServiceWorker();
+  document.getElementById("searchInput").addEventListener("input", e => { currentSearchQuery = e.target.value.trim().toLocaleLowerCase("th"); renderApps(); });
+  document.getElementById("adminToggleBtn").addEventListener("click", toggleAdminLogin);
+  document.getElementById("appForm").addEventListener("submit", saveApp);
+  document.getElementById("categoryForm").addEventListener("submit", addCategory);
+  document.getElementById("retryBtn").addEventListener("click", fetchApps);
+  document.getElementById("clearFilters").addEventListener("click", clearFilters);
+  document.getElementById("cancelEdit").addEventListener("click", resetAppForm);
+  document.querySelectorAll(".view-btn").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
+  document.querySelectorAll(".admin-tab").forEach(b => b.addEventListener("click", () => setAdminTab(b.dataset.tab)));
   fetchApps();
-  
-  // Event Listeners
-  document.getElementById('searchInput').addEventListener('input', handleSearch);
-  document.getElementById('adminToggleBtn').addEventListener('click', toggleAdminLogin);
-  document.getElementById('addAppForm').addEventListener('submit', submitApp);
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(console.warn);
 });
 
-// ฟังก์ชันดึงข้อมูลผ่าน GET
-async function fetchApps() {
-  try {
-    const response = await fetch(GAS_API_URL);
-    const result = await response.json();
-    
-    if (result.status === "success") {
-      allAppsData = result.data;
-      document.getElementById('loadingIndicator').style.display = 'none';
-      document.getElementById('appContainer').style.display = 'block';
-      renderFilteredApps(); // เรียกใช้งานฟังก์ชันที่ประมวลผลทั้ง Search และ Filter
-    }
-  } catch (error) {
-    Swal.fire({ title: 'ข้อผิดพลาด!', text: 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้', icon: 'error', confirmButtonColor: '#d97706' });
-  }
+function getFavorites(){ try { return new Set(JSON.parse(localStorage.getItem(FAVORITES_KEY) || "[]").map(String)); } catch { return new Set(); } }
+function saveFavorites(set){ localStorage.setItem(FAVORITES_KEY, JSON.stringify([...set])); }
+function escapeHtml(value){ return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function safeUrl(value){ try { const u = new URL(value); return ["https:","http:"].includes(u.protocol) ? u.href : ""; } catch { return ""; } }
+async function apiGet(){ const r = await fetch(GAS_API_URL,{cache:"no-store"}); if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); }
+async function apiPost(payload){ const r=await fetch(GAS_API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)}); if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); }
+async function fetchApps(){
+  show("loadingIndicator",true); show("errorPanel",false); show("appGrid",false);
+  try{
+    const result=await apiGet(); if(result.status!=="success") throw new Error(result.message||"โหลดข้อมูลไม่สำเร็จ");
+    allAppsData=Array.isArray(result.data)?result.data:[];
+    categories=Array.isArray(result.categories)&&result.categories.length?result.categories:unique([...DEFAULT_CATEGORIES,...allAppsData.map(a=>a.category)]);
+    show("loadingIndicator",false); show("appGrid",true); renderCategoryNav(); renderApps(); renderAdmin();
+  }catch(err){ show("loadingIndicator",false); show("errorPanel",true); document.getElementById("errorMessage").textContent=err.message||"ตรวจสอบการเชื่อมต่อแล้วลองใหม่"; }
 }
-
-// ----------------------------------------------------
-// ระบบ Filter & Search
-// ----------------------------------------------------
-
-// ประมวลผลก่อนแสดงผล (กรองข้อมูลจากช่องค้นหา + ปุ่มหมวดหมู่)
-function renderFilteredApps() {
-  let filtered = allAppsData;
-
-  // 1. กรองตามปุ่มหมวดหมู่
-  if (currentCategory !== "ทั้งหมด") {
-    filtered = filtered.filter(app => app.category === currentCategory);
-  }
-
-  // 2. กรองตามข้อความที่พิมพ์ค้นหา
-  if (currentSearchQuery !== "") {
-    filtered = filtered.filter(app => app.name.toLowerCase().includes(currentSearchQuery));
-  }
-
-  // นำข้อมูลที่ผ่านการกรองแล้วไปสร้าง UI
-  renderApps(filtered);
+function show(id,visible){ document.getElementById(id).hidden=!visible; }
+function unique(values){return [...new Set(values.map(v=>String(v||"").trim()).filter(Boolean))];}
+function renderCategoryNav(){
+  const nav=document.getElementById("categoryFilter");
+  nav.innerHTML=["ทั้งหมด",...categories].map(c=>'<button class="category-chip '+(currentCategory===c?"active":"")+'" data-category="'+escapeHtml(c)+'">'+escapeHtml(c)+'</button>').join("");
+  nav.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>{currentCategory=b.dataset.category;renderCategoryNav();renderApps();}));
+  const select=document.getElementById("appCategory");
+  const old=select.value; select.innerHTML=categories.map(c=>'<option value="'+escapeHtml(c)+'">'+escapeHtml(c)+'</option>').join("");
+  if(categories.includes(old)) select.value=old;
 }
-
-// เมื่อพิมพ์ในช่องค้นหา
-function handleSearch(e) {
-  currentSearchQuery = e.target.value.toLowerCase();
-  renderFilteredApps();
+function setView(view){currentView=view;document.querySelectorAll(".view-btn").forEach(b=>b.classList.toggle("active",b.dataset.view===view));renderApps();}
+function renderApps(){
+  const favs=getFavorites();
+  let list=allAppsData.filter(a=>(currentCategory==="ทั้งหมด"||a.category===currentCategory)&&(!currentSearchQuery||[a.name,a.category].some(v=>String(v||"").toLocaleLowerCase("th").includes(currentSearchQuery)))&&(currentView!=="favorites"||favs.has(String(a.row))));
+  document.getElementById("totalApps").textContent=allAppsData.length;
+  document.getElementById("favoriteCount").textContent=favs.size;
+  document.getElementById("categoryCount").textContent=categories.length;
+  document.getElementById("resultCount").textContent="แสดง "+list.length+" จาก "+allAppsData.length+" รายการ";
+  document.getElementById("appGrid").innerHTML=list.map(app=>{
+    const icon=safeUrl(app.icon),link=safeUrl(app.link),isFav=favs.has(String(app.row));
+    const admin=isAdmin?'<div class="admin-card-actions"><button class="mini-action" data-edit="'+escapeHtml(app.row)+'">แก้ไข</button><button class="mini-action delete" data-delete="'+escapeHtml(app.row)+'">ลบ</button></div>':"";
+    return '<article class="app-card"><a href="'+(link||"#")+'" '+(link?'target="_blank" rel="noopener noreferrer"':'aria-disabled="true"')+' class="app-open" style="display:flex;flex-direction:column;align-items:center;text-decoration:none;color:inherit;width:100%"><div class="app-icon-wrap">'+(icon?'<img class="app-icon" src="'+escapeHtml(icon)+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display=\'none\';this.nextElementSibling.hidden=false"><span class="app-icon-fallback" hidden>'+escapeHtml(String(app.name||"A").charAt(0))+'</span>':'<span class="app-icon-fallback">'+escapeHtml(String(app.name||"A").charAt(0))+'</span>')+'</div><span class="app-name">'+escapeHtml(app.name)+'</span><span class="app-category">'+escapeHtml(app.category)+'</span></a><button class="favorite-button '+(isFav?"active":"")+'" data-favorite="'+escapeHtml(app.row)+'" aria-label="'+(isFav?"นำออกจากรายการโปรด":"เพิ่มในรายการโปรด")+'" title="รายการโปรด">'+(isFav?"★":"☆")+'</button>'+admin+'</article>';
+  }).join("");
+  show("emptyState",list.length===0); 
+  document.querySelectorAll("[data-favorite]").forEach(b=>b.addEventListener("click",()=>toggleFavorite(b.dataset.favorite)));
+  document.querySelectorAll("[data-edit]").forEach(b=>b.addEventListener("click",()=>editApp(b.dataset.edit)));
+  document.querySelectorAll("[data-delete]").forEach(b=>b.addEventListener("click",()=>deleteApp(b.dataset.delete)));
 }
-
-// เมื่อคลิกปุ่มหมวดหมู่ด้านบน
-function filterCategory(categoryName) {
-  currentCategory = categoryName;
-
-  // เปลี่ยนสีปุ่มที่ถูกเลือก (Active State)
-  const buttons = document.querySelectorAll('.cat-btn');
-  buttons.forEach(btn => {
-    if (btn.innerText.trim() === categoryName) {
-      // ปุ่มที่ถูกเลือก: สีพื้นหลังเข้ม ตัวอักษรสีขาว
-      btn.className = "cat-btn bg-amber-600 text-white px-5 py-2 rounded-full text-sm md:text-base font-medium whitespace-nowrap shadow-sm transition";
-    } else {
-      // ปุ่มปกติ: พื้นหลังขาว ขอบสีส้ม
-      btn.className = "cat-btn bg-white text-amber-700 border border-amber-200 px-5 py-2 rounded-full text-sm md:text-base font-medium whitespace-nowrap hover:bg-amber-50 transition";
-    }
-  });
-
-  renderFilteredApps();
+function toggleFavorite(row){const favs=getFavorites(),key=String(row);favs.has(key)?favs.delete(key):favs.add(key);saveFavorites(favs);renderApps();}
+function clearFilters(){currentCategory="ทั้งหมด";currentView="all";currentSearchQuery="";document.getElementById("searchInput").value="";setView("all");renderCategoryNav();renderApps();}
+function toggleAdminLogin(){
+  if(isAdmin){isAdmin=false;show("adminPanel",false);document.getElementById("adminToggleBtn").classList.remove("admin-active");renderApps();toast("ออกจากโหมดผู้ดูแลแล้ว");return;}
+  const password=prompt("กรุณากรอกรหัสผ่านผู้ดูแลระบบ");
+  if(password===null)return;
+  if(password==="4029"){isAdmin=true;show("adminPanel",true);document.getElementById("adminToggleBtn").classList.add("admin-active");renderApps();renderAdmin();document.getElementById("adminPanel").scrollIntoView({behavior:"smooth",block:"start"});toast("เข้าสู่โหมดผู้ดูแลระบบแล้ว");}
+  else toast("รหัสผ่านไม่ถูกต้อง");
 }
-
-// ----------------------------------------------------
-// ระบบแสดงผล UI
-// ----------------------------------------------------
-function renderApps(apps) {
-  document.getElementById('grid-cat-1').innerHTML = '';
-  document.getElementById('grid-cat-2').innerHTML = '';
-  document.getElementById('grid-cat-3').innerHTML = '';
-  document.getElementById('grid-cat-4').innerHTML = '';
-
-  apps.forEach(app => {
-    let adminBtn = '';
-    if (isAdmin) {
-      adminBtn = `<button onclick="confirmDelete(${app.row}, event)" class="absolute -top-3 -right-3 bg-red-500 text-white rounded-full p-2 shadow-md hover:bg-red-600 hover:scale-110 transition z-10" title="ลบแอป">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-                  </button>`;
-    }
-
-    const cardHTML = `
-      <div class="relative app-card bg-white rounded-[1.5rem] p-5 md:p-6 shadow-sm flex flex-col items-center text-center border-2 border-amber-100/50 cursor-pointer" onclick="window.open('${app.link}', '_blank')">
-        ${adminBtn}
-        <div class="w-20 h-20 md:w-28 md:h-28 mb-4 flex items-center justify-center overflow-hidden rounded-[1.2rem] bg-gray-50 drop-shadow-sm border border-gray-100">
-          <img src="${app.icon}" alt="${app.name}" class="w-full h-full object-cover" onerror="this.src='./icon.png'">
-        </div>
-        <span class="text-sm md:text-lg font-medium text-gray-800 truncate-2-lines w-full">${app.name}</span>
-      </div>
-    `;
-
-    if (app.category === "ตรวจสอบความพร้อมใช้") document.getElementById('grid-cat-1').insertAdjacentHTML('beforeend', cardHTML);
-    else if (app.category === "งานพยาบาล") document.getElementById('grid-cat-2').insertAdjacentHTML('beforeend', cardHTML);
-    else if (app.category === "ผู้ช่วยเหลือคนไข้") document.getElementById('grid-cat-3').insertAdjacentHTML('beforeend', cardHTML);
-    else document.getElementById('grid-cat-4').insertAdjacentHTML('beforeend', cardHTML);
-  });
-
-  // ซ่อน Header ของหมวดหมู่ที่ว่างเปล่า 
-  // (ฟังก์ชันนี้จะช่วยซ่อนหัวข้อหมวดหมู่อื่นๆ อัตโนมัติเวลาเรากดปุ่มกรอง)
-  document.querySelectorAll('.category-section').forEach(section => {
-    const grid = section.querySelector('.app-grid');
-    section.style.display = grid.children.length === 0 ? 'none' : 'block';
-  });
+function setAdminTab(tab){document.querySelectorAll(".admin-tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));show("appsAdmin",tab==="apps");show("categoriesAdmin",tab==="categories");}
+function renderAdmin(){
+  if(!isAdmin)return;
+  renderCategoryNav();document.getElementById("adminAppList").innerHTML=allAppsData.map(a=>'<div class="admin-list-row"><img src="'+escapeHtml(safeUrl(a.icon)||"./icon.png")+'" alt=""><span class="row-name">'+escapeHtml(a.name)+'<small>'+escapeHtml(a.category)+'</small></span><div class="row-actions"><button class="mini-action" data-edit="'+escapeHtml(a.row)+'">แก้ไข</button><button class="mini-action delete" data-delete="'+escapeHtml(a.row)+'">ลบ</button></div></div>').join("")||'<small>ยังไม่มีแอปพลิเคชัน</small>';
+  document.getElementById("adminCategoryList").innerHTML=categories.map(c=>'<div class="category-admin-row"><span>'+escapeHtml(c)+'</span><small>'+allAppsData.filter(a=>a.category===c).length+' แอป</small><button data-rename-category="'+escapeHtml(c)+'">เปลี่ยนชื่อ</button><button class="delete" data-delete-category="'+escapeHtml(c)+'">ลบ</button></div>').join("");
+  document.querySelectorAll("#adminAppList [data-edit],#appGrid [data-edit]").forEach(b=>b.addEventListener("click",()=>editApp(b.dataset.edit)));
+  document.querySelectorAll("#adminAppList [data-delete],#appGrid [data-delete]").forEach(b=>b.addEventListener("click",()=>deleteApp(b.dataset.delete)));
+  document.querySelectorAll("[data-rename-category]").forEach(b=>b.addEventListener("click",()=>renameCategory(b.dataset.renameCategory)));
+  document.querySelectorAll("[data-delete-category]").forEach(b=>b.addEventListener("click",()=>removeCategory(b.dataset.deleteCategory)));
 }
-
-// ----------------------------------------------------
-// ระบบ Admin (4029) & CRUD 
-// ----------------------------------------------------
-function toggleAdminLogin() {
-  if (isAdmin) {
-    isAdmin = false;
-    document.getElementById('adminPanel').classList.add('hidden');
-    renderFilteredApps(); 
-    Swal.fire({ title: 'ออกจากระบบสำเร็จ', icon: 'success', timer: 1000, showConfirmButton: false });
-  } else {
-    Swal.fire({
-      title: 'เข้าสู่ระบบ Admin',
-      input: 'password',
-      inputPlaceholder: 'กรอกรหัสผ่าน',
-      showCancelButton: true,
-      confirmButtonText: 'เข้าสู่ระบบ',
-      cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#d97706'
-    }).then((result) => {
-      if (result.isConfirmed) {
-        if (result.value === "4029") {
-          isAdmin = true;
-          document.getElementById('adminPanel').classList.remove('hidden');
-          renderFilteredApps();
-          Swal.fire({ title: 'เข้าสู่ระบบสำเร็จ', icon: 'success', timer: 1000, showConfirmButton: false });
-        } else {
-          Swal.fire({title: 'รหัสผ่านไม่ถูกต้อง', icon: 'error', confirmButtonColor: '#d97706'});
-        }
-      }
-    });
-  }
-}
-
-async function submitApp(event) {
-  event.preventDefault();
-  const btn = document.getElementById('submitBtn');
-  btn.disabled = true;
-  btn.innerHTML = 'กำลังบันทึก...';
-
-  const newApp = {
-    name: document.getElementById('appName').value,
-    category: document.getElementById('appCategory').value,
-    icon: document.getElementById('appIcon').value,
-    link: document.getElementById('appLink').value
-  };
-
-  const payload = { action: 'add', data: newApp };
-
-  try {
-    const response = await fetch(GAS_API_URL, {
-      method: "POST",
-      body: JSON.stringify(payload),
-      headers: { "Content-Type": "text/plain;charset=utf-8" }
-    });
-    
-    const result = await response.json();
-    if (result.status === "success") {
-      allAppsData = result.data;
-      renderFilteredApps();
-      document.getElementById('addAppForm').reset();
-      Swal.fire({ title: 'เพิ่มแอปสำเร็จ!', icon: 'success', timer: 1500, showConfirmButton: false });
-    }
-  } catch (error) {
-    Swal.fire({title:'ผิดพลาด', text:'ไม่สามารถบันทึกข้อมูลได้', icon:'error', confirmButtonColor: '#d97706'});
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = 'บันทึกข้อมูล';
-  }
-}
-
-function confirmDelete(rowNumber, event) {
-  event.stopPropagation();
-  Swal.fire({
-    title: 'ยืนยันการลบ?',
-    text: "คุณต้องการลบแอปนี้ใช่หรือไม่?",
-    icon: 'warning',
-    showCancelButton: true,
-    confirmButtonColor: '#ef4444',
-    cancelButtonColor: '#d1d5db',
-    confirmButtonText: 'ใช่, ลบเลย!',
-    cancelButtonText: 'ยกเลิก'
-  }).then(async (result) => {
-    if (result.isConfirmed) {
-      Swal.fire({ title: 'กำลังลบ...', allowOutsideClick: false, didOpen: () => { Swal.showLoading(); } });
-      
-      const payload = { action: 'delete', row: rowNumber };
-      
-      try {
-        const response = await fetch(GAS_API_URL, {
-          method: "POST",
-          body: JSON.stringify(payload),
-          headers: { "Content-Type": "text/plain;charset=utf-8" }
-        });
-        const result = await response.json();
-        
-        if (result.status === "success") {
-          allAppsData = result.data;
-          renderFilteredApps();
-          Swal.fire({ title: 'ลบสำเร็จ!', icon: 'success', timer: 1500, showConfirmButton: false });
-        }
-      } catch (error) {
-        Swal.fire({title:'ผิดพลาด', text:'ไม่สามารถลบข้อมูลได้', icon:'error', confirmButtonColor: '#d97706'});
-      }
-    }
-  });
-}
-
-function registerServiceWorker() {
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js')
-      .then(reg => console.log('Service Worker ลงทะเบียนสำเร็จ'))
-      .catch(err => console.error('Service Worker Error:', err));
-  }
-}
+function editApp(row){const a=allAppsData.find(x=>String(x.row)===String(row));if(!a)return;document.getElementById("editRow").value=a.row;document.getElementById("appName").value=a.name||"";document.getElementById("appCategory").value=a.category||categories[0];document.getElementById("appIcon").value=a.icon||"";document.getElementById("appLink").value=a.link||"";document.getElementById("formTitle").textContent="แก้ไขแอปพลิเคชัน";document.getElementById("submitBtn").textContent="บันทึกการแก้ไข";show("cancelEdit",true);document.getElementById("appForm").scrollIntoView({behavior:"smooth",block:"center"});}
+function resetAppForm(){document.getElementById("appForm").reset();document.getElementById("editRow").value="";document.getElementById("formTitle").textContent="เพิ่มแอปพลิเคชัน";document.getElementById("submitBtn").textContent="บันทึกแอป";show("cancelEdit",false);}
+async function saveApp(e){e.preventDefault();const row=document.getElementById("editRow").value;const data={name:document.getElementById("appName").value.trim(),category:document.getElementById("appCategory").value,icon:document.getElementById("appIcon").value.trim(),link:document.getElementById("appLink").value.trim()};if(!safeUrl(data.icon)||!safeUrl(data.link)){toast("กรุณาระบุ URL ที่ถูกต้อง");return;}await runAdminAction(row?{action:"update",row:Number(row),data}:{action:"add",data},row?"แก้ไขแอปสำเร็จ":"เพิ่มแอปสำเร็จ",resetAppForm);}
+async function deleteApp(row){if(!confirm("ยืนยันลบแอปพลิเคชันรายการนี้?"))return;await runAdminAction({action:"delete",row:Number(row)},"ลบแอปสำเร็จ");}
+async function addCategory(e){e.preventDefault();const name=document.getElementById("newCategory").value.trim();if(!name)return;if(categories.some(c=>c.toLocaleLowerCase("th")===name.toLocaleLowerCase("th"))){toast("มีหมวดหมู่นี้อยู่แล้ว");return;}await runAdminAction({action:"addCategory",name},"เพิ่มหมวดหมู่สำเร็จ",()=>document.getElementById("categoryForm").reset());}
+async function renameCategory(oldName){const name=prompt("ระบุชื่อหมวดหมู่ใหม่",oldName);if(!name||name.trim()===oldName)return;await runAdminAction({action:"renameCategory",oldName,name:name.trim()},"เปลี่ยนชื่อหมวดหมู่สำเร็จ");}
+async function removeCategory(name){const count=allAppsData.filter(a=>a.category===name).length;if(count&&!confirm("หมวดหมู่นี้มี "+count+" แอป ระบบจะย้ายรายการเหล่านี้ไปยังหมวดหมู่แรกที่เหลืออยู่ ต้องการดำเนินการต่อหรือไม่?"))return;if(!count&&!confirm("ยืนยันลบหมวดหมู่ "+name+" ?"))return;await runAdminAction({action:"deleteCategory",name},"ลบหมวดหมู่สำเร็จ");}
+async function runAdminAction(payload,message,after){try{const r=await apiPost(payload);if(r.status!=="success")throw new Error(r.message||"บันทึกไม่สำเร็จ");allAppsData=r.data||allAppsData;categories=r.categories||unique([...categories,...allAppsData.map(a=>a.category)]);renderCategoryNav();renderApps();renderAdmin();if(after)after();toast(message);}catch(err){toast("เกิดข้อผิดพลาด: "+err.message);}}
+function toast(message){const el=document.getElementById("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2600);}
