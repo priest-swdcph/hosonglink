@@ -8,9 +8,9 @@ function setupSheet() {
   let apps=ss.getSheetByName("AppData");
   if(!apps){apps=ss.insertSheet("AppData");apps.appendRow(["ชื่อแอป","Linkไอคอน","Link App","หมวดหมู่"]);apps.getRange("A1:D1").setFontWeight("bold").setBackground("#dcefee");apps.setFrozenRows(1);}
   let cats=ss.getSheetByName("AppCategories");
-  if(!cats){cats=ss.insertSheet("AppCategories");cats.appendRow(["หมวดหมู่"]);cats.getRange("A1").setFontWeight("bold").setBackground("#dcefee");cats.setFrozenRows(1);}
+  if(!cats){cats=ss.insertSheet("AppCategories");cats.appendRow(["หมวดหมู่"]);cats.getRange("A1").setFontWeight("bold").setBackground("#dcefee");cats.setFrozenRows(1);DEFAULT_CATEGORIES.forEach(c=>cats.appendRow([c]));}
   const existing=cats.getLastRow()>1?cats.getRange(2,1,cats.getLastRow()-1,1).getDisplayValues().flat().filter(Boolean):[];
-  const merged=[...new Set([...DEFAULT_CATEGORIES,...existing,...getApps().map(a=>a.category).filter(Boolean)])];
+  const merged=[...new Set([...existing,...getApps().map(a=>a.category).filter(Boolean)])];
   const present=new Set(existing);
   merged.filter(c=>!present.has(c)).forEach(c=>cats.appendRow([c]));
 }
@@ -44,7 +44,7 @@ function getApps(){
 function getCategories(){
   const sh=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppCategories");
   const fromSheet=sh&&sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,1).getDisplayValues().flat():[];
-  return [...new Set([...fromSheet,...getApps().map(a=>a.category),...DEFAULT_CATEGORIES].filter(Boolean))];
+  return [...new Set([...fromSheet,...getApps().map(a=>a.category)].filter(Boolean))];
 }
 function validateApp(d){
   if(!d||!String(d.name||"").trim())throw new Error("กรุณาระบุชื่อแอป");
