@@ -1,8 +1,18 @@
 // HosongLink Backend API
-// ชีต AppData: ชื่อแอป | Linkไอคอน | Link App | หมวดหมู่
-// ชีต AppCategories: หมวดหมู่
+// Public read access; all write operations require an authenticated allowlisted Google account.
+const ADMIN_EMAILS = ["priest.swdcph@gmail.com"];
 const DEFAULT_CATEGORIES = ["ตรวจสอบความพร้อมใช้","งานพยาบาล","ผู้ช่วยเหลือคนไข้","อื่นๆ ทั่วไป"];
 
+function getCurrentUserEmail_() {
+  return String(Session.getActiveUser().getEmail() || "").trim().toLowerCase();
+}
+function isAdmin_() {
+  const email = getCurrentUserEmail_();
+  return !!email && ADMIN_EMAILS.includes(email);
+}
+function requireAdmin_() {
+  if (!isAdmin_()) throw new Error("ไม่มีสิทธิ์ดำเนินการ กรุณาเข้าสู่ระบบด้วยบัญชี Google ที่ได้รับอนุญาต");
+}
 function setupSheet() {
   const ss=SpreadsheetApp.getActiveSpreadsheet();
   let apps=ss.getSheetByName("AppData");
@@ -14,19 +24,24 @@ function setupSheet() {
   const present=new Set(existing);
   merged.filter(c=>!present.has(c)).forEach(c=>cats.appendRow([c]));
 }
-function doGet(){
+function doGet(e){
+  const action=e&&e.parameter&&e.parameter.action;
+  if(action==="auth"){
+    const email=getCurrentUserEmail_();
+    return jsonOutput({status:"success",authenticated:!!email,isAdmin:!!email&&ADMIN_EMAILS.includes(email),email:email});
+  }
   setupSheet();
   return jsonOutput({status:"success",data:getApps(),categories:getCategories()});
 }
 function doPost(e){
   try{
+    requireAdmin_();
     setupSheet();
     const body=JSON.parse(e.postData.contents||"{}");
-    let data;
     switch(body.action){
-      case "add": data=addApp(body.data); break;
-      case "update": data=updateApp(body.row,body.data); break;
-      case "delete": data=deleteApp(body.row); break;
+      case "add": addApp(body.data); break;
+      case "update": updateApp(body.row,body.data); break;
+      case "delete": deleteApp(body.row); break;
       case "addCategory": addCategory(body.name); break;
       case "renameCategory": renameCategory(body.oldName,body.name); break;
       case "deleteCategory": deleteCategory(body.name); break;
@@ -65,4 +80,5 @@ function deleteCategory(name){
   const sh=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppCategories");const vals=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,1).getDisplayValues().flat():[];const idx=vals.indexOf(n);if(idx>=0)sh.deleteRow(idx+2);
   const apps=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppData");if(apps.getLastRow()>1){const rg=apps.getRange(2,4,apps.getLastRow()-1,1);rg.setValues(rg.getValues().map(r=>[r[0]===n?remaining[0]:r[0]]));}
 }
-// รัน setupSheet() หนึ่งครั้งหลังวางโค้ด แล้ว Deploy > Manage deployments > Edit > New version
+// Deployment requirement: Deploy as "User accessing the web app" so ActiveUser email is available.
+// Run setupSheet() once after pasting, then Deploy > Manage deployments > Edit > New version.
