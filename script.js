@@ -45,19 +45,37 @@ function renderCategoryNav(){
   if(categories.includes(old)) select.value=old;
 }
 function setView(view){currentView=view;document.querySelectorAll(".view-btn").forEach(b=>b.classList.toggle("active",b.dataset.view===view));renderApps();}
+function renderAppCard(app,favs){
+  const icon=safeUrl(app.icon),link=safeUrl(app.link),isFav=favs.has(String(app.row));
+  const admin=isAdmin?'<div class="admin-card-actions"><button class="mini-action" data-edit="'+escapeHtml(app.row)+'">แก้ไข</button><button class="mini-action delete" data-delete="'+escapeHtml(app.row)+'">ลบ</button></div>':"";
+  return '<article class="app-card"><a href="'+(link||"#")+'" '+(link?'target="_blank" rel="noopener noreferrer"':'aria-disabled="true"')+' class="app-open" style="display:flex;flex-direction:column;align-items:center;text-decoration:none;color:inherit;width:100%"><div class="app-icon-wrap">'+(icon?'<img class="app-icon" src="'+escapeHtml(icon)+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display=\'none\';this.nextElementSibling.hidden=false"><span class="app-icon-fallback" hidden>'+escapeHtml(String(app.name||"A").charAt(0))+'</span>':'<span class="app-icon-fallback">'+escapeHtml(String(app.name||"A").charAt(0))+'</span>')+'</div><span class="app-name">'+escapeHtml(app.name)+'</span><span class="app-category">'+escapeHtml(app.category)+'</span></a><button class="favorite-button '+(isFav?"active":"")+'" data-favorite="'+escapeHtml(app.row)+'" aria-label="'+(isFav?"นำออกจากรายการโปรด":"เพิ่มในรายการโปรด")+'" title="รายการโปรด">'+(isFav?"★":"☆")+'</button>'+admin+'</article>';
+}
+function renderAppGroup(title,items,favs,isFavoriteGroup=false){
+  if(!items.length)return "";
+  return '<section class="app-group'+(isFavoriteGroup?' favorite-group':'')+'"><div class="group-heading"><div class="group-title-wrap"><span class="group-marker'+(isFavoriteGroup?' favorite-marker':'')+'">'+(isFavoriteGroup?'★':'')+'</span><h3 class="group-title">'+escapeHtml(title)+'</h3><span class="group-badge">'+(isFavoriteGroup?'รายการโปรด':'หมวดหมู่')+'</span></div><span class="group-count">'+items.length+' รายการ</span></div><div class="app-grid">'+items.map(app=>renderAppCard(app,favs)).join("")+'</div></section>';
+}
 function renderApps(){
   const favs=getFavorites();
-  let list=allAppsData.filter(a=>(currentCategory==="ทั้งหมด"||a.category===currentCategory)&&(!currentSearchQuery||[a.name,a.category].some(v=>String(v||"").toLocaleLowerCase("th").includes(currentSearchQuery)))&&(currentView!=="favorites"||favs.has(String(a.row))));
+  const matches=allAppsData.filter(a=>(currentCategory==="ทั้งหมด"||a.category===currentCategory)&&(!currentSearchQuery||[a.name,a.category].some(v=>String(v||"").toLocaleLowerCase("th").includes(currentSearchQuery))));
+  const favorites=matches.filter(a=>favs.has(String(a.row)));
+  const remaining=currentView==="favorites"?[]:matches.filter(a=>!favs.has(String(a.row)));
+  const groups=[];
+  if(currentView!=="all"||favorites.length)groups.push(renderAppGroup("รายการโปรด",favorites,favs,true));
+  if(currentView!=="favorites"){
+    categories.forEach(category=>{
+      if(currentCategory!=="ทั้งหมด"&&category!==currentCategory)return;
+      const items=remaining.filter(a=>a.category===category);
+      if(items.length)groups.push(renderAppGroup(category,items,favs,false));
+    });
+    const uncategorized=remaining.filter(a=>!categories.includes(a.category));
+    if(uncategorized.length)groups.push(renderAppGroup("อื่นๆ",uncategorized,favs,false));
+  }
   document.getElementById("totalApps").textContent=allAppsData.length;
   document.getElementById("favoriteCount").textContent=favs.size;
   document.getElementById("categoryCount").textContent=categories.length;
-  document.getElementById("resultCount").textContent="แสดง "+list.length+" จาก "+allAppsData.length+" รายการ";
-  document.getElementById("appGrid").innerHTML=list.map(app=>{
-    const icon=safeUrl(app.icon),link=safeUrl(app.link),isFav=favs.has(String(app.row));
-    const admin=isAdmin?'<div class="admin-card-actions"><button class="mini-action" data-edit="'+escapeHtml(app.row)+'">แก้ไข</button><button class="mini-action delete" data-delete="'+escapeHtml(app.row)+'">ลบ</button></div>':"";
-    return '<article class="app-card"><a href="'+(link||"#")+'" '+(link?'target="_blank" rel="noopener noreferrer"':'aria-disabled="true"')+' class="app-open" style="display:flex;flex-direction:column;align-items:center;text-decoration:none;color:inherit;width:100%"><div class="app-icon-wrap">'+(icon?'<img class="app-icon" src="'+escapeHtml(icon)+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display=\'none\';this.nextElementSibling.hidden=false"><span class="app-icon-fallback" hidden>'+escapeHtml(String(app.name||"A").charAt(0))+'</span>':'<span class="app-icon-fallback">'+escapeHtml(String(app.name||"A").charAt(0))+'</span>')+'</div><span class="app-name">'+escapeHtml(app.name)+'</span><span class="app-category">'+escapeHtml(app.category)+'</span></a><button class="favorite-button '+(isFav?"active":"")+'" data-favorite="'+escapeHtml(app.row)+'" aria-label="'+(isFav?"นำออกจากรายการโปรด":"เพิ่มในรายการโปรด")+'" title="รายการโปรด">'+(isFav?"★":"☆")+'</button>'+admin+'</article>';
-  }).join("");
-  show("emptyState",list.length===0); 
+  document.getElementById("resultCount").textContent="แสดง "+matches.length+" จาก "+allAppsData.length+" รายการ";
+  document.getElementById("appGrid").innerHTML=groups.join("");
+  show("emptyState",matches.length===0);
   document.querySelectorAll("[data-favorite]").forEach(b=>b.addEventListener("click",()=>toggleFavorite(b.dataset.favorite)));
   document.querySelectorAll("[data-edit]").forEach(b=>b.addEventListener("click",()=>editApp(b.dataset.edit)));
   document.querySelectorAll("[data-delete]").forEach(b=>b.addEventListener("click",()=>deleteApp(b.dataset.delete)));
