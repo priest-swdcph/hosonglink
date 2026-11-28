@@ -64,12 +64,13 @@ function renderApps(){
 }
 function toggleFavorite(row){const favs=getFavorites(),key=String(row);favs.has(key)?favs.delete(key):favs.add(key);saveFavorites(favs);renderApps();}
 function clearFilters(){currentCategory="ทั้งหมด";currentView="all";currentSearchQuery="";document.getElementById("searchInput").value="";setView("all");renderCategoryNav();renderApps();}
-function toggleAdminLogin(){
+async function toggleAdminLogin(){
   if(isAdmin){isAdmin=false;show("adminPanel",false);document.getElementById("adminToggleBtn").classList.remove("admin-active");renderApps();toast("ออกจากโหมดผู้ดูแลแล้ว");return;}
-  const password=prompt("กรุณากรอกรหัสผ่านผู้ดูแลระบบ");
-  if(password===null)return;
-  if(password==="4029"){isAdmin=true;show("adminPanel",true);document.getElementById("adminToggleBtn").classList.add("admin-active");renderApps();renderAdmin();document.getElementById("adminPanel").scrollIntoView({behavior:"smooth",block:"start"});toast("เข้าสู่โหมดผู้ดูแลระบบแล้ว");}
-  else toast("รหัสผ่านไม่ถูกต้อง");
+  try{
+    const auth=await apiGet("action=auth");
+    if(!auth.isAdmin){toast(auth.authenticated?"บัญชี Google นี้ไม่มีสิทธิ์ผู้ดูแล":"ไม่สามารถยืนยันบัญชี Google ได้ กรุณาเข้าสู่ระบบก่อน");return;}
+    isAdmin=true;show("adminPanel",true);document.getElementById("adminToggleBtn").classList.add("admin-active");renderApps();renderAdmin();document.getElementById("adminPanel").scrollIntoView({behavior:"smooth",block:"start"});toast("ยืนยันผู้ดูแล: "+auth.email);
+  }catch(err){toast("ตรวจสอบสิทธิ์ไม่สำเร็จ: "+err.message);}
 }
 function setAdminTab(tab){document.querySelectorAll(".admin-tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));show("appsAdmin",tab==="apps");show("categoriesAdmin",tab==="categories");}
 function renderAdmin(){
