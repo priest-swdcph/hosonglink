@@ -38,7 +38,9 @@ function ensureGasBridge(){
     const timeout=setTimeout(()=>reject(new Error("เชื่อมต่อ Google Apps Script ไม่สำเร็จ กรุณาตรวจสอบการ Deploy และอนุญาต iframe")),20000);
     frame.addEventListener("load",()=>{ /* bridge-ready message resolves the handshake */ });
     window.addEventListener("message",function onBridgeMessage(event){
-      if(!gasBridgeFrame||event.source!==gasBridgeFrame.contentWindow||event.origin===GAS_BRIDGE_ORIGIN)return;
+      // The bridge document can be served from a randomized googleusercontent
+      // origin; authenticate it by the exact iframe window, not a fixed origin.
+      if(!gasBridgeFrame||event.source!==gasBridgeFrame.contentWindow)return;
       const msg=event.data||{};
       if(msg.source!=="hosonglink-gas-bridge")return;
       if(msg.type==="ready"){clearTimeout(timeout);resolve();return;}

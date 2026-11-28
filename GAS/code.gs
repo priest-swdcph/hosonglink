@@ -73,9 +73,11 @@ function buildBridgeHtml_(){
   (function(){
     "use strict";
     var parentOrigin=${JSON.stringify(allowedOrigin)};
-    function send(data){parent.postMessage(data,parentOrigin);}
+    // Apps Script may wrap the HTML Service document in an intermediate
+    // googleusercontent frame. Communicate with the actual HosongLink page.
+    function send(data){window.top.postMessage(data,parentOrigin);}
     window.addEventListener("message",function(event){
-      if(event.source!==parent||event.origin!==parentOrigin)return;
+      if(event.source!==window.top||event.origin!==parentOrigin)return;
       var msg=event.data||{};
       if(msg.source!=="hosonglink-parent"||!msg.id)return;
       google.script.run
