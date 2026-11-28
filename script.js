@@ -76,8 +76,8 @@ function renderAdmin(){
   if(!isAdmin)return;
   renderCategoryNav();document.getElementById("adminAppList").innerHTML=allAppsData.map(a=>'<div class="admin-list-row"><img src="'+escapeHtml(safeUrl(a.icon)||"./icon.png")+'" alt=""><span class="row-name">'+escapeHtml(a.name)+'<small>'+escapeHtml(a.category)+'</small></span><div class="row-actions"><button class="mini-action" data-edit="'+escapeHtml(a.row)+'">แก้ไข</button><button class="mini-action delete" data-delete="'+escapeHtml(a.row)+'">ลบ</button></div></div>').join("")||'<small>ยังไม่มีแอปพลิเคชัน</small>';
   document.getElementById("adminCategoryList").innerHTML=categories.map(c=>'<div class="category-admin-row"><span>'+escapeHtml(c)+'</span><small>'+allAppsData.filter(a=>a.category===c).length+' แอป</small><button data-rename-category="'+escapeHtml(c)+'">เปลี่ยนชื่อ</button><button class="delete" data-delete-category="'+escapeHtml(c)+'">ลบ</button></div>').join("");
-  document.querySelectorAll("#adminAppList [data-edit],#appGrid [data-edit]").forEach(b=>b.addEventListener("click",()=>editApp(b.dataset.edit)));
-  document.querySelectorAll("#adminAppList [data-delete],#appGrid [data-delete]").forEach(b=>b.addEventListener("click",()=>deleteApp(b.dataset.delete)));
+  document.querySelectorAll("#adminAppList [data-edit]").forEach(b=>b.addEventListener("click",()=>editApp(b.dataset.edit)));
+  document.querySelectorAll("#adminAppList [data-delete]").forEach(b=>b.addEventListener("click",()=>deleteApp(b.dataset.delete)));
   document.querySelectorAll("[data-rename-category]").forEach(b=>b.addEventListener("click",()=>renameCategory(b.dataset.renameCategory)));
   document.querySelectorAll("[data-delete-category]").forEach(b=>b.addEventListener("click",()=>removeCategory(b.dataset.deleteCategory)));
 }
