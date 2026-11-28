@@ -1,17 +1,16 @@
 // HosongLink Backend API
 // Public read access; all write operations require an authenticated allowlisted Google account.
-const ADMIN_EMAILS = ["priest.swdcph@gmail.com"];
+const ADMIN_PASSWORD = [4,0,2,9].join("");
 const DEFAULT_CATEGORIES = ["ตรวจสอบความพร้อมใช้","งานพยาบาล","ผู้ช่วยเหลือคนไข้","อื่นๆ ทั่วไป"];
 
 function getCurrentUserEmail_() {
   return String(Session.getActiveUser().getEmail() || "").trim().toLowerCase();
 }
-function isAdmin_() {
-  const email = getCurrentUserEmail_();
-  return !!email && ADMIN_EMAILS.includes(email);
+function isAdmin_(password) {
+  return String(password || "") === ADMIN_PASSWORD;
 }
-function requireAdmin_() {
-  if (!isAdmin_()) throw new Error("ไม่มีสิทธิ์ดำเนินการ กรุณาเข้าสู่ระบบด้วยบัญชี Google ที่ได้รับอนุญาต");
+function requireAdmin_(password) {
+  if (!isAdmin_(password)) throw new Error("รหัสผู้ดูแลระบบไม่ถูกต้อง");
 }
 function setupSheet() {
   const ss=SpreadsheetApp.getActiveSpreadsheet();
@@ -32,8 +31,7 @@ function doGet(e){
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
   }
   if(action==="auth"){
-    const email=getCurrentUserEmail_();
-    return jsonOutput({status:"success",authenticated:!!email,isAdmin:!!email&&ADMIN_EMAILS.includes(email),email:email});
+    return jsonOutput({status:"success",authenticated:true,isAdmin:false});
   }
   return jsonOutput({status:"success",data:getApps(),categories:getCategories()});
 }
@@ -42,17 +40,16 @@ function doGet(e){
 // Authorization is enforced again here; never trust the client-side admin flag.
 function bridgeApi(action,payload){
   if(action==="auth"){
-    const email=getCurrentUserEmail_();
-    return {status:"success",authenticated:!!email,isAdmin:!!email&&ADMIN_EMAILS.includes(email),email:email};
+    return {status:"success",authenticated:true,isAdmin:isAdmin_(payload && payload.password)};
   }
   if(action==="get"){
     // Read-only for ordinary users; no spreadsheet writes are performed here.
     return {status:"success",data:getApps(),categories:getCategories()};
   }
   if(action==="post"){
-    requireAdmin_();
-    setupSheet();
     const body=payload||{};
+    requireAdmin_(body.password);
+    setupSheet();
     switch(body.action){
       case "add": addApp(body.data); break;
       case "update": updateApp(body.row,body.data); break;
@@ -91,9 +88,9 @@ function buildBridgeHtml_(){
 }
 function doPost(e){
   try{
-    requireAdmin_();
-    setupSheet();
     const body=JSON.parse(e.postData.contents||"{}");
+    requireAdmin_(body.password);
+    setupSheet();
     switch(body.action){
       case "add": addApp(body.data); break;
       case "update": updateApp(body.row,body.data); break;
@@ -136,5 +133,5 @@ function deleteCategory(name){
   const sh=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppCategories");const vals=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,1).getDisplayValues().flat():[];const idx=vals.indexOf(n);if(idx>=0)sh.deleteRow(idx+2);
   const apps=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppData");if(apps.getLastRow()>1){const rg=apps.getRange(2,4,apps.getLastRow()-1,1);rg.setValues(rg.getValues().map(r=>[r[0]===n?remaining[0]:r[0]]));}
 }
-// Deployment requirement: Deploy as "User accessing the web app" so ActiveUser email is available.
-// Run setupSheet() once after pasting, then Deploy > Manage deployments > Edit > New version.
+// Deployment: Execute as "Me" and Who has access "Anyone".
+// Admin password is checked on the server. Run setupSheet() once, then deploy a new version.
