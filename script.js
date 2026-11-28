@@ -23,49 +23,27 @@ function getFavorites(){ try { return new Set(JSON.parse(localStorage.getItem(FA
 function saveFavorites(set){ localStorage.setItem(FAVORITES_KEY, JSON.stringify([...set])); }
 function escapeHtml(value){ return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function safeUrl(value){ try { const u = new URL(value); return ["https:","http:"].includes(u.protocol) ? u.href : ""; } catch { return ""; } }
-const GAS_BRIDGE_ORIGIN = "https://priest-swdcph.github.io";
-let gasBridgeFrame = null, gasBridgeReady = null, gasBridgeSeq = 0;
-const gasBridgePending = new Map();
-function ensureGasBridge(){
-  if(gasBridgeReady)return gasBridgeReady;
-  gasBridgeReady=new Promise((resolve,reject)=>{
-    const frame=document.createElement("iframe");
-    frame.title="HosongLink secure data connection";
-    frame.setAttribute("aria-hidden","true");
-    frame.style.cssText="position:absolute;width:1px;height:1px;left:-9999px;border:0";
-    frame.src=GAS_API_URL+"?action=bridge";
-    gasBridgeFrame=frame;
-    const timeout=setTimeout(()=>reject(new Error("เชื่อมต่อ Google Apps Script ไม่สำเร็จ กรุณาตรวจสอบการ Deploy และอนุญาต iframe")),20000);
-    frame.addEventListener("load",()=>{ /* bridge-ready message resolves the handshake */ });
-    window.addEventListener("message",function onBridgeMessage(event){
-      // The bridge document can be served from a randomized googleusercontent
-      // origin; authenticate it by the exact iframe window, not a fixed origin.
-      if(!gasBridgeFrame||event.source!==gasBridgeFrame.contentWindow)return;
-      const msg=event.data||{};
-      if(msg.source!=="hosonglink-gas-bridge")return;
-      if(msg.type==="ready"){clearTimeout(timeout);resolve();return;}
-      const pending=gasBridgePending.get(msg.id);
-      if(!pending)return;
-      gasBridgePending.delete(msg.id);
-      clearTimeout(pending.timer);
-      msg.error?pending.reject(new Error(msg.error)):pending.resolve(msg.result);
-    });
-    document.body.appendChild(frame);
-  });
-  return gasBridgeReady;
-}
-async function gasBridgeCall(action,payload){
-  await ensureGasBridge();
+function jsonpRequest(params){
   return new Promise((resolve,reject)=>{
-    const id="hl-"+(++gasBridgeSeq)+"-"+Date.now();
-    const timer=setTimeout(()=>{gasBridgePending.delete(id);reject(new Error("หมดเวลารอการตอบกลับจาก Google Apps Script"));},30000);
-    gasBridgePending.set(id,{resolve,reject,timer});
-    gasBridgeFrame.contentWindow.postMessage({source:"hosonglink-parent",id,action,payload:payload||null},"*");
+    const callback="hosongLinkCallback_"+Date.now()+"_"+Math.random().toString(36).slice(2);
+    const script=document.createElement("script");
+    const query=new URLSearchParams({...params,callback}).toString();
+    const timer=setTimeout(()=>finish(new Error("หมดเวลารอข้อมูลจาก Google Apps Script")),25000);
+    function finish(error,result){
+      clearTimeout(timer);
+      delete window[callback];
+      script.remove();
+      if(error)reject(error);else resolve(result);
+    }
+    window[callback]=(result)=>finish(null,result);
+    script.onerror=()=>finish(new Error("โหลดข้อมูลจาก Google Apps Script ไม่สำเร็จ กรุณาตรวจสอบ URL และการ Deploy แบบ Anyone"));
+    script.src=GAS_API_URL+"?"+query;
+    document.head.appendChild(script);
   });
 }
-async function apiGet(query=""){return gasBridgeCall(query==="action=auth"?"auth":"get",null);}
-async function apiAuth(password){return gasBridgeCall("auth",{password});}
-async function apiPost(payload){return gasBridgeCall("post",{...payload,password:adminPassword});}
+async function apiGet(){return jsonpRequest({action:"get"});}
+async function apiAuth(password){return jsonpRequest({action:"auth",password});}
+async function apiPost(payload){return jsonpRequest({action:"post",payload:JSON.stringify({...payload,password:adminPassword})});}
 async function fetchApps(){
   show("loadingIndicator",true); show("errorPanel",false); show("appGrid",false);
   try{
