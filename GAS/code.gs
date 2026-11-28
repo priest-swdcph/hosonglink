@@ -1,77 +1,84 @@
-// Code.gs (Backend API)
+// HosongLink Backend API
+// Public read access; all write operations require an authenticated allowlisted Google account.
+const ADMIN_EMAILS = ["priest.swdcph@gmail.com"];
+const DEFAULT_CATEGORIES = ["ตรวจสอบความพร้อมใช้","งานพยาบาล","ผู้ช่วยเหลือคนไข้","อื่นๆ ทั่วไป"];
 
+function getCurrentUserEmail_() {
+  return String(Session.getActiveUser().getEmail() || "").trim().toLowerCase();
+}
+function isAdmin_() {
+  const email = getCurrentUserEmail_();
+  return !!email && ADMIN_EMAILS.includes(email);
+}
+function requireAdmin_() {
+  if (!isAdmin_()) throw new Error("ไม่มีสิทธิ์ดำเนินการ กรุณาเข้าสู่ระบบด้วยบัญชี Google ที่ได้รับอนุญาต");
+}
 function setupSheet() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = ss.getSheetByName("AppData");
-  
-  if (!sheet) {
-    sheet = ss.insertSheet("AppData");
-    sheet.appendRow(["ชื่อแอป", "Linkไอคอน", "Link App", "หมวดหมู่"]);
-    sheet.getRange("A1:D1").setFontWeight("bold").setBackground("#e2e8f0");
-    sheet.setFrozenRows(1);
+  const ss=SpreadsheetApp.getActiveSpreadsheet();
+  let apps=ss.getSheetByName("AppData");
+  if(!apps){apps=ss.insertSheet("AppData");apps.appendRow(["ชื่อแอป","Linkไอคอน","Link App","หมวดหมู่"]);apps.getRange("A1:D1").setFontWeight("bold").setBackground("#dcefee");apps.setFrozenRows(1);}
+  let cats=ss.getSheetByName("AppCategories");
+  if(!cats){cats=ss.insertSheet("AppCategories");cats.appendRow(["หมวดหมู่"]);cats.getRange("A1").setFontWeight("bold").setBackground("#dcefee");cats.setFrozenRows(1);DEFAULT_CATEGORIES.forEach(c=>cats.appendRow([c]));}
+  const existing=cats.getLastRow()>1?cats.getRange(2,1,cats.getLastRow()-1,1).getDisplayValues().flat().filter(Boolean):[];
+  const merged=[...new Set([...existing,...getApps().map(a=>a.category).filter(Boolean)])];
+  const present=new Set(existing);
+  merged.filter(c=>!present.has(c)).forEach(c=>cats.appendRow([c]));
+}
+function doGet(e){
+  const action=e&&e.parameter&&e.parameter.action;
+  if(action==="auth"){
+    const email=getCurrentUserEmail_();
+    return jsonOutput({status:"success",authenticated:!!email,isAdmin:!!email&&ADMIN_EMAILS.includes(email),email:email});
   }
-}
-
-// รับ Request แบบ GET (สำหรับดึงข้อมูลตอนโหลดหน้าเว็บ)
-function doGet(e) {
   setupSheet();
-  const apps = getApps();
-  return ContentService.createTextOutput(JSON.stringify({ status: "success", data: apps }))
-    .setMimeType(ContentService.MimeType.JSON);
+  return jsonOutput({status:"success",data:getApps(),categories:getCategories()});
 }
-
-// รับ Request แบบ POST (สำหรับเพิ่ม หรือ ลบข้อมูล)
-function doPost(e) {
-  setupSheet();
-  try {
-    // ต้องให้ Frontend ส่ง Content-Type เป็น text/plain เพื่อเลี่ยงปัญหา CORS Preflight ใน GAS
-    const body = JSON.parse(e.postData.contents);
-    
-    if (body.action === 'add') {
-      const newData = addApp(body.data);
-      return ContentService.createTextOutput(JSON.stringify({ status: "success", data: newData }))
-        .setMimeType(ContentService.MimeType.JSON);
-    } 
-    
-    if (body.action === 'delete') {
-      const newData = deleteApp(body.row);
-      return ContentService.createTextOutput(JSON.stringify({ status: "success", data: newData }))
-        .setMimeType(ContentService.MimeType.JSON);
+function doPost(e){
+  try{
+    requireAdmin_();
+    setupSheet();
+    const body=JSON.parse(e.postData.contents||"{}");
+    switch(body.action){
+      case "add": addApp(body.data); break;
+      case "update": updateApp(body.row,body.data); break;
+      case "delete": deleteApp(body.row); break;
+      case "addCategory": addCategory(body.name); break;
+      case "renameCategory": renameCategory(body.oldName,body.name); break;
+      case "deleteCategory": deleteCategory(body.name); break;
+      default: throw new Error("ไม่รองรับคำสั่งนี้");
     }
-  } catch (error) {
-    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: error.toString() }))
-      .setMimeType(ContentService.MimeType.JSON);
-  }
+    return jsonOutput({status:"success",data:getApps(),categories:getCategories()});
+  }catch(err){return jsonOutput({status:"error",message:String(err.message||err)});}
 }
-
-// ฟังก์ชันดึงข้อมูล
-function getApps() {
-  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppData");
-  const data = sheet.getDataRange().getDisplayValues();
-  const apps = [];
-  
-  for (let i = 1; i < data.length; i++) {
-    apps.push({
-      row: i + 1,
-      name: data[i][0],
-      icon: data[i][1],
-      link: data[i][2],
-      category: data[i][3]
-    });
-  }
-  return apps;
+function jsonOutput(obj){return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);}
+function getApps(){
+  const sh=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppData");
+  if(!sh||sh.getLastRow()<2)return [];
+  return sh.getRange(2,1,sh.getLastRow()-1,4).getDisplayValues().map((r,i)=>({row:i+2,name:r[0],icon:r[1],link:r[2],category:r[3]}));
 }
-
-// ฟังก์ชันเพิ่มข้อมูล
-function addApp(appData) {
-  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppData");
-  sheet.appendRow([appData.name, appData.icon, appData.link, appData.category]);
-  return getApps();
+function getCategories(){
+  const sh=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppCategories");
+  const fromSheet=sh&&sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,1).getDisplayValues().flat():[];
+  return [...new Set([...fromSheet,...getApps().map(a=>a.category)].filter(Boolean))];
 }
-
-// ฟังก์ชันลบข้อมูล
-function deleteApp(rowNumber) {
-  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppData");
-  sheet.deleteRow(rowNumber);
-  return getApps();
+function validateApp(d){
+  if(!d||!String(d.name||"").trim())throw new Error("กรุณาระบุชื่อแอป");
+  if(!/^https?:\/\//i.test(String(d.icon||""))||!/^https?:\/\//i.test(String(d.link||"")))throw new Error("URL ไอคอนและแอปต้องเป็น http หรือ https");
+  if(!getCategories().includes(String(d.category||"")))throw new Error("ไม่พบหมวดหมู่ที่เลือก");
 }
+function addApp(d){validateApp(d);const sh=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppData");sh.appendRow([String(d.name).trim(),d.icon,d.link,d.category]);return getApps();}
+function updateApp(row,d){validateApp(d);const sh=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppData");const n=Number(row);if(!Number.isInteger(n)||n<2||n>sh.getLastRow())throw new Error("ไม่พบรายการแอปที่ต้องการแก้ไข");sh.getRange(n,1,1,4).setValues([[String(d.name).trim(),d.icon,d.link,d.category]]);return getApps();}
+function deleteApp(row){const sh=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppData");const n=Number(row);if(!Number.isInteger(n)||n<2||n>sh.getLastRow())throw new Error("ไม่พบรายการแอปที่ต้องการลบ");sh.deleteRow(n);return getApps();}
+function addCategory(name){const n=String(name||"").trim();if(!n)throw new Error("กรุณาระบุชื่อหมวดหมู่");if(getCategories().some(c=>c.toLowerCase()===n.toLowerCase()))throw new Error("มีหมวดหมู่นี้แล้ว");SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppCategories").appendRow([n]);}
+function renameCategory(oldName,newName){
+  const old=String(oldName||"").trim(),n=String(newName||"").trim();if(!old||!n)throw new Error("ข้อมูลหมวดหมู่ไม่ครบ");if(getCategories().some(c=>c.toLowerCase()===n.toLowerCase()))throw new Error("มีชื่อหมวดหมู่นี้แล้ว");
+  const sh=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppCategories");const vals=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,1).getDisplayValues().flat():[];const idx=vals.indexOf(old);if(idx<0)throw new Error("ไม่พบหมวดหมู่");
+  sh.getRange(idx+2,1).setValue(n);const apps=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppData");if(apps.getLastRow()>1){const rg=apps.getRange(2,4,apps.getLastRow()-1,1);rg.setValues(rg.getValues().map(r=>[r[0]===old?n:r[0]]));}
+}
+function deleteCategory(name){
+  const n=String(name||"").trim(),remaining=getCategories().filter(c=>c!==n);if(!remaining.length)throw new Error("ต้องเหลืออย่างน้อยหนึ่งหมวดหมู่");
+  const sh=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppCategories");const vals=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,1).getDisplayValues().flat():[];const idx=vals.indexOf(n);if(idx>=0)sh.deleteRow(idx+2);
+  const apps=SpreadsheetApp.getActiveSpreadsheet().getSheetByName("AppData");if(apps.getLastRow()>1){const rg=apps.getRange(2,4,apps.getLastRow()-1,1);rg.setValues(rg.getValues().map(r=>[r[0]===n?remaining[0]:r[0]]));}
+}
+// Deployment requirement: Deploy as "User accessing the web app" so ActiveUser email is available.
+// Run setupSheet() once after pasting, then Deploy > Manage deployments > Edit > New version.
