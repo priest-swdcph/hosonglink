@@ -1,7 +1,7 @@
 const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz2tchscNXI4YI4KKOH71U9nbmf_GLtonxg7Abk9Z-loxqrmnGKab_SFtFPU-caA3e8/exec";
 const FAVORITES_KEY = "hosonglink:favorites:v1";
 const DEFAULT_CATEGORIES = ["ตรวจสอบความพร้อมใช้","งานพยาบาล","ผู้ช่วยเหลือคนไข้","อื่นๆ ทั่วไป"];
-let allAppsData = [], categories = [...DEFAULT_CATEGORIES], isAdmin = false;
+let allAppsData = [], categories = [...DEFAULT_CATEGORIES], isAdmin = false, adminPassword = "";
 let currentCategory = "ทั้งหมด", currentView = "all", currentSearchQuery = "";
 let toastTimer;
 
@@ -64,7 +64,8 @@ async function gasBridgeCall(action,payload){
   });
 }
 async function apiGet(query=""){return gasBridgeCall(query==="action=auth"?"auth":"get",null);}
-async function apiPost(payload){return gasBridgeCall("post",payload);}
+async function apiAuth(password){return gasBridgeCall("auth",{password});}
+async function apiPost(payload){return gasBridgeCall("post",{...payload,password:adminPassword});}
 async function fetchApps(){
   show("loadingIndicator",true); show("errorPanel",false); show("appGrid",false);
   try{
@@ -123,19 +124,15 @@ function renderApps(){
 function toggleFavorite(row){const favs=getFavorites(),key=String(row);favs.has(key)?favs.delete(key):favs.add(key);saveFavorites(favs);renderApps();}
 function clearFilters(){currentCategory="ทั้งหมด";currentView="all";currentSearchQuery="";document.getElementById("searchInput").value="";setView("all");renderCategoryNav();renderApps();}
 async function toggleAdminLogin(){
-  if(isAdmin){isAdmin=false;show("adminPanel",false);document.getElementById("adminToggleBtn").classList.remove("admin-active");renderApps();toast("ออกจากโหมดผู้ดูแลแล้ว");return;}
+  if(isAdmin){isAdmin=false;adminPassword="";show("adminPanel",false);document.getElementById("adminToggleBtn").classList.remove("admin-active");renderApps();toast("ออกจากโหมดผู้ดูแลแล้ว");return;}
+  const password=prompt("กรุณากรอกรหัสผู้ดูแลระบบ");
+  if(password===null||!password)return;
   try{
-    const auth=await apiGet("action=auth");
-    // Detect an outdated Apps Script deployment that does not yet expose the auth response.
-    if(typeof auth.authenticated!=="boolean" || typeof auth.isAdmin!=="boolean"){
-      toast("ระบบยืนยันตัวตนฝั่ง Apps Script ยังเป็นเวอร์ชันเก่า กรุณาอัปเดตและ Deploy GAS เวอร์ชันใหม่");
-      console.error("Invalid auth response. Expected {authenticated,isAdmin,email}; received:",auth);
-      return;
-    }
-    if(!auth.authenticated){toast("ไม่พบอีเมลบัญชี Google จาก Apps Script กรุณาตรวจสอบการตั้งค่า Deploy: Execute as ผู้ใช้ที่เข้าถึงเว็บแอป");return;}
-    if(!auth.isAdmin){toast("บัญชี Google นี้ไม่มีสิทธิ์ผู้ดูแล");return;}
-    isAdmin=true;show("adminPanel",true);document.getElementById("adminToggleBtn").classList.add("admin-active");renderApps();renderAdmin();document.getElementById("adminPanel").scrollIntoView({behavior:"smooth",block:"start"});toast("ยืนยันผู้ดูแล: "+auth.email);
-  }catch(err){toast("ตรวจสอบสิทธิ์ไม่สำเร็จ: "+err.message);}
+    const auth=await apiAuth(password);
+    if(!auth||auth.isAdmin!==true){toast("รหัสผู้ดูแลระบบไม่ถูกต้อง");return;}
+    adminPassword=password;
+    isAdmin=true;show("adminPanel",true);document.getElementById("adminToggleBtn").classList.add("admin-active");renderApps();renderAdmin();document.getElementById("adminPanel").scrollIntoView({behavior:"smooth",block:"start"});toast("เข้าสู่โหมดผู้ดูแลแล้ว");
+  }catch(err){toast("ตรวจสอบรหัสไม่สำเร็จ: "+err.message);}
 }
 function setAdminTab(tab){document.querySelectorAll(".admin-tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));show("appsAdmin",tab==="apps");show("categoriesAdmin",tab==="categories");}
 function renderAdmin(){
