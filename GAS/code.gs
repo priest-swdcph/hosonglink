@@ -24,16 +24,42 @@ function setupSheet() {
   merged.filter(c=>!present.has(c)).forEach(c=>cats.appendRow([c]));
 }
 function doGet(e){
-  const action=e&&e.parameter&&e.parameter.action;
-  if(action==="bridge"){
-    return HtmlService.createHtmlOutput(buildBridgeHtml_())
-      .setTitle("HosongLink Data Bridge")
-      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  const p=(e&&e.parameter)||{};
+  const callback=String(p.callback||"");
+  try{
+    // Initialize the two data sheets automatically when the app is first opened.
+    setupSheet();
+    let result;
+    if(p.action==="auth"){
+      result={status:"success",authenticated:true,isAdmin:isAdmin_(p.password)};
+    }else if(p.action==="post"){
+      const body=JSON.parse(p.payload||"{}");
+      requireAdmin_(body.password);
+      switch(body.action){
+        case "add": addApp(body.data); break;
+        case "update": updateApp(body.row,body.data); break;
+        case "delete": deleteApp(body.row); break;
+        case "addCategory": addCategory(body.name); break;
+        case "renameCategory": renameCategory(body.oldName,body.name); break;
+        case "deleteCategory": deleteCategory(body.name); break;
+        default: throw new Error("ไม่รองรับคำสั่งนี้");
+      }
+      result={status:"success",data:getApps(),categories:getCategories()};
+    }else{
+      result={status:"success",data:getApps(),categories:getCategories()};
+    }
+    return outputResponse_(result,callback);
+  }catch(err){
+    return outputResponse_({status:"error",message:String(err.message||err)},callback);
   }
-  if(action==="auth"){
-    return jsonOutput({status:"success",authenticated:true,isAdmin:false});
+}
+function outputResponse_(data,callback){
+  const json=JSON.stringify(data);
+  if(callback && /^[a-zA-Z_$][0-9a-zA-Z_$]*$/.test(callback)){
+    return ContentService.createTextOutput(callback+"("+json+");")
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
   }
-  return jsonOutput({status:"success",data:getApps(),categories:getCategories()});
+  return jsonOutput(data);
 }
 
 // Called only by the embedded bridge through google.script.run.
