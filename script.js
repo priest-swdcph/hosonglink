@@ -23,8 +23,46 @@ function getFavorites(){ try { return new Set(JSON.parse(localStorage.getItem(FA
 function saveFavorites(set){ localStorage.setItem(FAVORITES_KEY, JSON.stringify([...set])); }
 function escapeHtml(value){ return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function safeUrl(value){ try { const u = new URL(value); return ["https:","http:"].includes(u.protocol) ? u.href : ""; } catch { return ""; } }
-async function apiGet(query=""){ const url = query ? GAS_API_URL + (GAS_API_URL.includes("?") ? "&" : "?") + query : GAS_API_URL; const r = await fetch(url,{cache:"no-store"}); if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); }
-async function apiPost(payload){ const r=await fetch(GAS_API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)}); if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); }
+const GAS_BRIDGE_ORIGIN = "https://priest-swdcph.github.io";
+let gasBridgeFrame = null, gasBridgeReady = null, gasBridgeSeq = 0;
+const gasBridgePending = new Map();
+function ensureGasBridge(){
+  if(gasBridgeReady)return gasBridgeReady;
+  gasBridgeReady=new Promise((resolve,reject)=>{
+    const frame=document.createElement("iframe");
+    frame.title="HosongLink secure data connection";
+    frame.setAttribute("aria-hidden","true");
+    frame.style.cssText="position:absolute;width:1px;height:1px;left:-9999px;border:0";
+    frame.src=GAS_API_URL+"?action=bridge";
+    gasBridgeFrame=frame;
+    const timeout=setTimeout(()=>reject(new Error("เชื่อมต่อ Google Apps Script ไม่สำเร็จ กรุณาตรวจสอบการ Deploy และอนุญาต iframe")),20000);
+    frame.addEventListener("load",()=>{ /* bridge-ready message resolves the handshake */ });
+    window.addEventListener("message",function onBridgeMessage(event){
+      if(!gasBridgeFrame||event.source!==gasBridgeFrame.contentWindow||event.origin===GAS_BRIDGE_ORIGIN)return;
+      const msg=event.data||{};
+      if(msg.source!=="hosonglink-gas-bridge")return;
+      if(msg.type==="ready"){clearTimeout(timeout);resolve();return;}
+      const pending=gasBridgePending.get(msg.id);
+      if(!pending)return;
+      gasBridgePending.delete(msg.id);
+      clearTimeout(pending.timer);
+      msg.error?pending.reject(new Error(msg.error)):pending.resolve(msg.result);
+    });
+    document.body.appendChild(frame);
+  });
+  return gasBridgeReady;
+}
+async function gasBridgeCall(action,payload){
+  await ensureGasBridge();
+  return new Promise((resolve,reject)=>{
+    const id="hl-"+(++gasBridgeSeq)+"-"+Date.now();
+    const timer=setTimeout(()=>{gasBridgePending.delete(id);reject(new Error("หมดเวลารอการตอบกลับจาก Google Apps Script"));},30000);
+    gasBridgePending.set(id,{resolve,reject,timer});
+    gasBridgeFrame.contentWindow.postMessage({source:"hosonglink-parent",id,action,payload:payload||null},"*");
+  });
+}
+async function apiGet(query=""){return gasBridgeCall(query==="action=auth"?"auth":"get",null);}
+async function apiPost(payload){return gasBridgeCall("post",payload);}
 async function fetchApps(){
   show("loadingIndicator",true); show("errorPanel",false); show("appGrid",false);
   try{

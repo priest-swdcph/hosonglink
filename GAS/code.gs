@@ -26,12 +26,66 @@ function setupSheet() {
 }
 function doGet(e){
   const action=e&&e.parameter&&e.parameter.action;
+  if(action==="bridge"){
+    return HtmlService.createHtmlOutput(buildBridgeHtml_())
+      .setTitle("HosongLink Data Bridge")
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  }
   if(action==="auth"){
     const email=getCurrentUserEmail_();
     return jsonOutput({status:"success",authenticated:!!email,isAdmin:!!email&&ADMIN_EMAILS.includes(email),email:email});
   }
-  setupSheet();
   return jsonOutput({status:"success",data:getApps(),categories:getCategories()});
+}
+
+// Called only by the embedded bridge through google.script.run.
+// Authorization is enforced again here; never trust the client-side admin flag.
+function bridgeApi(action,payload){
+  if(action==="auth"){
+    const email=getCurrentUserEmail_();
+    return {status:"success",authenticated:!!email,isAdmin:!!email&&ADMIN_EMAILS.includes(email),email:email};
+  }
+  if(action==="get"){
+    // Read-only for ordinary users; no spreadsheet writes are performed here.
+    return {status:"success",data:getApps(),categories:getCategories()};
+  }
+  if(action==="post"){
+    requireAdmin_();
+    setupSheet();
+    const body=payload||{};
+    switch(body.action){
+      case "add": addApp(body.data); break;
+      case "update": updateApp(body.row,body.data); break;
+      case "delete": deleteApp(body.row); break;
+      case "addCategory": addCategory(body.name); break;
+      case "renameCategory": renameCategory(body.oldName,body.name); break;
+      case "deleteCategory": deleteCategory(body.name); break;
+      default: throw new Error("ไม่รองรับคำสั่งนี้");
+    }
+    return {status:"success",data:getApps(),categories:getCategories()};
+  }
+  throw new Error("ไม่รองรับ bridge action");
+}
+
+function buildBridgeHtml_(){
+  const allowedOrigin="https://priest-swdcph.github.io";
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><script>
+  (function(){
+    "use strict";
+    var parentOrigin=${JSON.stringify(allowedOrigin)};
+    function send(data){parent.postMessage(data,parentOrigin);}
+    window.addEventListener("message",function(event){
+      if(event.source!==parent||event.origin!==parentOrigin)return;
+      var msg=event.data||{};
+      if(msg.source!=="hosonglink-parent"||!msg.id)return;
+      google.script.run
+        .withSuccessHandler(function(result){send({source:"hosonglink-gas-bridge",id:msg.id,result:result});})
+        .withFailureHandler(function(error){send({source:"hosonglink-gas-bridge",id:msg.id,error:String(error&&error.message||error)});})
+        .bridgeApi(msg.action,msg.payload||null);
+    });
+    send({source:"hosonglink-gas-bridge",type:"ready"});
+  })();
+  <\/script></body></html>`;
 }
 function doPost(e){
   try{
