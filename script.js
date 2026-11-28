@@ -86,7 +86,14 @@ async function toggleAdminLogin(){
   if(isAdmin){isAdmin=false;show("adminPanel",false);document.getElementById("adminToggleBtn").classList.remove("admin-active");renderApps();toast("ออกจากโหมดผู้ดูแลแล้ว");return;}
   try{
     const auth=await apiGet("action=auth");
-    if(!auth.isAdmin){toast(auth.authenticated?"บัญชี Google นี้ไม่มีสิทธิ์ผู้ดูแล":"ไม่สามารถยืนยันบัญชี Google ได้ กรุณาเข้าสู่ระบบก่อน");return;}
+    // Detect an outdated Apps Script deployment that does not yet expose the auth response.
+    if(typeof auth.authenticated!=="boolean" || typeof auth.isAdmin!=="boolean"){
+      toast("ระบบยืนยันตัวตนฝั่ง Apps Script ยังเป็นเวอร์ชันเก่า กรุณาอัปเดตและ Deploy GAS เวอร์ชันใหม่");
+      console.error("Invalid auth response. Expected {authenticated,isAdmin,email}; received:",auth);
+      return;
+    }
+    if(!auth.authenticated){toast("ไม่พบอีเมลบัญชี Google จาก Apps Script กรุณาตรวจสอบการตั้งค่า Deploy: Execute as ผู้ใช้ที่เข้าถึงเว็บแอป");return;}
+    if(!auth.isAdmin){toast("บัญชี Google นี้ไม่มีสิทธิ์ผู้ดูแล");return;}
     isAdmin=true;show("adminPanel",true);document.getElementById("adminToggleBtn").classList.add("admin-active");renderApps();renderAdmin();document.getElementById("adminPanel").scrollIntoView({behavior:"smooth",block:"start"});toast("ยืนยันผู้ดูแล: "+auth.email);
   }catch(err){toast("ตรวจสอบสิทธิ์ไม่สำเร็จ: "+err.message);}
 }
